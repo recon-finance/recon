@@ -910,14 +910,13 @@ var require_slides = __commonJS({
         )
       );
     }
-    function cover({ shape, n, total, count, date }) {
+    function cover({ shape, n, total, count, date, hook }) {
       const big = shape === "post";
       return frame(shape, { n, total, rpt: "SITREP \xB7 UNITED KINGDOM", body: h(
         { alignItems: "flex-start", gap: 30 },
-        logo(big ? 230 : 300),
-        label(`SITREP \xB7 ${date.label}`, 24, C.sub),
-        txt({ fontFamily: "Inter", fontWeight: 600, fontSize: big ? 104 : 118, lineHeight: 1.04, letterSpacing: -3 }, "UK Market Intelligence."),
-        txt({ fontFamily: "Inter", fontSize: big ? 36 : 40, lineHeight: 1.45, color: C.sub, maxWidth: 860 }, `${count} verified reports from rates, banking, markets and the economy. Every story is confirmed by two or more outlets.`),
+        row({ gap: 14, alignItems: "center" }, tag("Today", "solid"), label(`SITREP \xB7 ${date.label}`, 24, C.sub)),
+        txt({ fontFamily: "Inter", fontWeight: 600, fontSize: big ? 96 : 108, lineHeight: 1.05, letterSpacing: -3 }, hook),
+        txt({ fontFamily: "Inter", fontSize: big ? 36 : 40, lineHeight: 1.45, color: C.sub, maxWidth: 860 }, `${count} verified report${count === 1 ? "" : "s"} inside: rates, banking, markets. Swipe for the numbers.`),
         row({ gap: 14, alignItems: "center", paddingTop: 10 }, tag("Open source", "ink"), mono("Verified \xB7 Numbers checked \xB7 Sourced", 20, C.mute))
       ) });
     }
@@ -974,12 +973,12 @@ var require_slides = __commonJS({
       ) });
     }
     function cta({ shape, n, total }) {
+      const big = shape === "post", act = (t, line) => row({ gap: 22, alignItems: "center" }, tag(t, "solid"), txt({ fontFamily: "Inter", fontSize: big ? 34 : 38, lineHeight: 1.35, color: C.ink, flex: 1 }, line));
       return frame(shape, { n, total, rpt: "FILE", showSwipe: false, body: h(
-        { gap: 28, alignItems: "flex-start" },
-        logo(shape === "post" ? 200 : 260),
-        txt({ fontFamily: "Inter", fontWeight: 600, fontSize: shape === "post" ? 76 : 88, lineHeight: 1.08, letterSpacing: -2.5 }, "Full reports. Every morning."),
-        txt({ fontFamily: "Inter", fontSize: 36, lineHeight: 1.45, color: C.sub }, "Read the complete RECON assessments and get the 7AM brief in your inbox. Link in bio."),
-        row({ border: `2px solid ${C.ink}`, padding: "16px 26px" }, txt({ fontFamily: "Mono", fontWeight: 700, fontSize: 28, letterSpacing: 1 }, siteLabel())),
+        { gap: 30, alignItems: "flex-start" },
+        txt({ fontFamily: "Inter", fontWeight: 600, fontSize: big ? 84 : 96, lineHeight: 1.04, letterSpacing: -3 }, "Save this. Send it to a colleague."),
+        h({ gap: 20, alignSelf: "stretch" }, act("SAVE", "Tap the bookmark. Your UK brief, kept for later."), act("SEND", "Forward it to the colleague who needs it before 9am."), act("FREE", "Daily 7AM brief. Link in bio.")),
+        row({ border: `2px solid ${C.ink}`, padding: "16px 26px", gap: 18, alignItems: "center" }, txt({ fontFamily: "Mono", fontWeight: 700, fontSize: 28, letterSpacing: 1 }, siteLabel()), txt({ fontFamily: "Mono", fontSize: 24, color: C.sub }, "@recon.finance")),
         txt({ fontFamily: "Mono", fontSize: 17, lineHeight: 1.6, color: C.mute, textTransform: "uppercase", letterSpacing: 1 }, "Not financial advice. Press coverage is summarised from headlines and snippets; official sources are read in full.")
       ) });
     }
@@ -992,13 +991,58 @@ var require_slides = __commonJS({
     }
     function deck({ stories, rates: r, poll: p, shape = "post", now = /* @__PURE__ */ new Date() }) {
       const picks = stories.slice(0, MAX_STORIES()), date = londonDate(now);
-      const parts = [{ name: "cover", fn: (n, t) => cover({ shape, n, total: t, count: picks.length, date }) }];
+      const parts = [{ name: "cover", fn: (n, t) => cover({ shape, n, total: t, count: picks.length, date, hook: clamp(picks[0].headline, 92) }) }];
       if (r && r.banks && r.banks.length) parts.push({ name: "rates", fn: (n, t) => rates({ shape, n, total: t, r }) });
       picks.forEach((s, i) => parts.push({ name: `story-${i + 1}`, story: s, fn: (n, t) => story({ shape, n, total: t, s }) }));
       if (p && p.poll && p.poll.question) parts.push({ name: "poll", fn: (n, t) => poll2({ shape, n, total: t, question: p.poll.question }) });
       parts.push({ name: "cta", fn: (n, t) => cta({ shape, n, total: t }) });
       const total = parts.length;
       return parts.map((x, i) => ({ name: x.name, storyId: x.story ? x.story.id : null, node: x.fn(i + 1, total) }));
+    }
+    var spoken = (s) => clean(s).replace(/\bBoE\b/g, "Bank of England").replace(/\bMPC\b/g, "M P C").replace(/\bCPI\b/g, "C P I").replace(/\bGDP\b/g, "G D P").replace(/\bECB\b/g, "E C B").replace(/\bFTSE\b/g, "Footsie").replace(/\bONS\b/g, "O N S").replace(/\bFCA\b/g, "F C A").replace(/\bOBR\b/g, "O B R").replace(/\bBOE\b/g, "Bank of England").replace(/£\s?(\d[\d,.]*)\s?(bn|billion)\b/gi, "$1 billion pounds").replace(/£\s?(\d[\d,.]*)\s?(mn|m|million)\b/gi, "$1 million pounds").replace(/£\s?(\d[\d,.]*)\s?k\b/gi, "$1 thousand pounds").replace(/£\s?(\d[\d,.]*)/g, "$1 pounds").replace(/(\d)\s?bps?\b/gi, "$1 basis points").replace(/(\d)\s?%/g, "$1 percent").replace(/&/g, " and ").replace(/\s+/g, " ").trim();
+    var vis = (on, node) => h({ opacity: on ? 1 : 0 }, node);
+    var wordsBlock = (text, shown, size, color = C.ink, weight = 600, lh = 1.12) => row({ flexWrap: "wrap", flex: 1 }, ...String(text).split(" ").map((w, i) => txt({ fontFamily: "Inter", fontWeight: weight, fontSize: size, lineHeight: lh, letterSpacing: -size / 40, marginRight: Math.round(size * 0.27), color, opacity: i < shown ? 1 : 0 }, w)));
+    var rev = (text, k, K, base = 0) => {
+      const n = String(text).split(" ").length;
+      return k <= base ? 0 : Math.ceil(n * (k - base) / (K - base));
+    };
+    var BEAT_IDS = ["hook", "what", "numbers", "impact", "next", "end"];
+    function rframe(bi, body, date) {
+      const S2 = SHAPES.reel, padX = 76;
+      const seg = (i) => ({ type: "div", props: { style: { display: "flex", flex: 1, height: 8, background: i <= bi ? C.ink : C.line2, marginRight: i < BEAT_IDS.length - 1 ? 10 : 0 } } });
+      return h(
+        { width: S2.w, height: S2.h, background: C.bg, position: "relative", fontFamily: "Inter", color: C.ink },
+        ...brackets(S2.w, S2.h),
+        logo(760, 0.035, { position: "absolute", right: -150, bottom: 140 }),
+        txt({ background: C.ink, color: "#000", fontFamily: "Inter", fontWeight: 600, fontSize: 17, letterSpacing: 5, justifyContent: "center", padding: "11px 0", textTransform: "uppercase" }, "Unclassified // Open-source intelligence // For information only"),
+        h(
+          { flex: 1, padding: `${S2.top + 46}px ${padX}px ${S2.bottom + 46}px` },
+          row({ justifyContent: "space-between", alignItems: "center", paddingBottom: 26, borderBottom: `2px solid ${C.line}` }, row({ alignItems: "center", gap: 16 }, logo(66), txt({ fontFamily: "Inter", fontWeight: 600, fontSize: 30, letterSpacing: 10 }, "RECON")), mono("DEEP DIVE", 22)),
+          h({ flex: 1, justifyContent: "center" }, body),
+          h({ gap: 16, paddingTop: 22, borderTop: `2px solid ${C.line}` }, row({}, ...BEAT_IDS.map((_, i) => seg(i))), row({ justifyContent: "space-between" }, mono(date.label, 20, C.sub), mono("@recon.finance", 20, C.mute)))
+        )
+      );
+    }
+    function explainer({ story: s, rates: r, now = /* @__PURE__ */ new Date() }) {
+      const date = londonDate(now), an = s.analysis ? safe(s.analysis) : null;
+      const head = clamp(s.headline, 76), sum = clamp(s.summary, 112);
+      const nums = ((an && an.numbers) || []).filter((x) => x && x.value).slice(0, 3).map((x) => ({ big: clean(x.value).slice(0, 14), label: clean(x.label), small: clamp(`${x.label || ""}${x.context ? " \xB7 " + x.context : ""}`, 70) }));
+      let cards = nums.length ? nums : (safe(s.key_points) || []).slice(0, 3).map((x) => ({ big: "", label: "", small: clamp(x, 80) }));
+      if (!cards.length) cards = [{ big: "", label: "", small: clamp(s.summary, 90) }];
+      const why = clamp(s.why_it_matters || an && an.thesis || s.summary, 118);
+      const w0 = an && Array.isArray(an.watch) ? an.watch[0] : null, bank = (r && r.banks || [])[0];
+      const next = w0 && (w0.what || w0.when) ? { when: clean(w0.when || "Next").toUpperCase().slice(0, 20), what: clamp(w0.what || "", 85) } : bank ? { when: String(bank.nextLabel || "Next").toUpperCase().slice(0, 20), what: `Next ${bank.code} decision. ${bank.market ? "Market pricing: " + clamp(bank.market, 70) : ""}`.trim() } : { when: "NEXT", what: "Follow RECON for the next move." };
+      const [pl, pk] = precOf(s), tagRow = (i, title) => row({ gap: 14, alignItems: "center" }, tag(pad(i), "solid"), label(title, 24, C.sub));
+      const card = (c, shown) => vis(shown, h({ border: `2px solid ${C.line2}`, background: C.panel, padding: "26px 34px", gap: 10 }, c.big ? txt({ fontFamily: "Inter", fontWeight: 600, fontSize: 104, letterSpacing: -4, lineHeight: 1 }, c.big) : null, txt({ fontFamily: "Inter", fontSize: 34, lineHeight: 1.35, color: c.big ? C.sub : C.ink }, c.small)));
+      const beats = [
+        { id: "hook", K: 4, min: 3.6, narration: head, view: (k, K) => h({ gap: 34 }, row({ gap: 14, alignItems: "center" }, tag(pl, pk), label(s.topic || "UK", 22, C.sub)), wordsBlock(head, rev(head, k, K, 1), 92, C.ink, 600, 1.08), vis(k >= K, row({ gap: 22, alignItems: "center" }, mono(`Sources ${s.source_count || 1}`, 22, C.sub), mono(`Confidence ${squares(s.confidence)}`, 22, C.ink)))) },
+        { id: "what", K: 3, min: 4.6, narration: sum, view: (k, K) => h({ gap: 34 }, tagRow(1, "What happened"), mono("BLUF", 22, C.ink, { fontWeight: 700 }), wordsBlock(sum, rev(sum, k, K), 56, C.ink, 500, 1.3)) },
+        { id: "numbers", K: cards.length, min: 4.6, narration: nums.length ? `The numbers. ${nums.map((x) => `${x.label ? x.label + ": " : ""}${x.big}`).join(". ")}` : `Key points. ${cards.map((c) => c.small).join(". ")}`, view: (k) => h({ gap: 26 }, tagRow(2, nums.length ? "The numbers" : "Key points"), ...cards.map((c, i) => card(c, i < k))) },
+        { id: "impact", K: 3, min: 4.6, narration: `For the UK. ${why}`, view: (k, K) => h({ gap: 36 }, tagRow(3, "Why it matters to the UK"), row({ borderLeft: `6px solid ${C.ink}`, paddingLeft: 34 }, wordsBlock(why, rev(why, k, K), 58, C.ink, 600, 1.2))) },
+        { id: "next", K: 2, min: 3.8, narration: `Watch. ${next.when}. ${next.what}`, view: (k) => h({ gap: 34 }, tagRow(4, "What to watch"), txt({ fontFamily: "Inter", fontWeight: 600, fontSize: 112, letterSpacing: -4, lineHeight: 1.02 }, next.when), vis(k >= 2, txt({ fontFamily: "Inter", fontSize: 46, lineHeight: 1.35, color: C.sub }, next.what))) },
+        { id: "end", K: 2, min: 3.6, narration: "Follow RECON for the daily UK sitrep.", view: (k) => h({ gap: 28, alignItems: "flex-start" }, logo(210), txt({ fontFamily: "Inter", fontWeight: 600, fontSize: 96, lineHeight: 1.05, letterSpacing: -3 }, "Your daily UK SITREP."), vis(k >= 2, h({ gap: 22, alignItems: "flex-start" }, txt({ fontFamily: "Inter", fontWeight: 600, fontSize: 52, lineHeight: 1.2 }, "Follow @recon.finance"), txt({ fontFamily: "Inter", fontSize: 38, lineHeight: 1.4, color: C.sub }, "Free 7AM brief. Link in bio."), row({ border: `2px solid ${C.ink}`, padding: "16px 26px" }, txt({ fontFamily: "Mono", fontWeight: 700, fontSize: 28, letterSpacing: 1 }, siteLabel())))) ) }
+      ];
+      return { date, beats: beats.map((b, bi) => ({ id: b.id, K: b.K, min: b.min, narration: b.narration, node: (k) => rframe(bi, b.view(k, b.K), date) })) };
     }
     var engine;
     async function load() {
@@ -1020,7 +1064,7 @@ var require_slides = __commonJS({
       const svg = await satori(node, { width: S2.w, height: S2.h, fonts });
       return new Resvg(svg, { fitTo: { mode: "width", value: S2.w }, font: { loadSystemFonts: false } }).render().asPng();
     }
-    module2.exports = { deck, renderPng, londonDate, clamp, SHAPES, MAX_STORIES };
+    module2.exports = { deck, explainer, spoken, renderPng, londonDate, clamp, SHAPES, MAX_STORIES };
   }
 });
 
@@ -1067,22 +1111,66 @@ var require_media = __commonJS({
       return out;
     }
     var FADE = 0.4;
+    var path2 = require("path");
+    var os2 = require("os");
+    var PY = [
+      "import sys, json, soundfile as sf",
+      "from kokoro_onnx import Kokoro",
+      "model, voices, jin, outdir, voice, speed = sys.argv[1:7]",
+      "k = Kokoro(model, voices); out = {}",
+      "for b in json.load(open(jin)):",
+      "    s, sr = k.create(b['text'], voice=voice, speed=float(speed), lang='en-gb')",
+      "    sf.write(outdir + '/' + b['id'] + '.wav', s, sr); out[b['id']] = len(s) / sr",
+      "print('VOICE_JSON ' + json.dumps(out))"
+    ].join("\n");
+    function voiceover(items, dir) {
+      if (process.env.IG_VOICE === "0") return null;
+      const base = process.env.RECON_VOICE_DIR || path2.join(os2.homedir(), ".cache", "recon-voice");
+      const model = path2.join(base, "kokoro.onnx"), voices = path2.join(base, "voices.bin");
+      if (!fs2.existsSync(model) || !fs2.existsSync(voices)) {
+        console.log("[social] voice model not installed: Reel will be music only");
+        return null;
+      }
+      try {
+        fs2.mkdirSync(dir, { recursive: true });
+        const jin = path2.join(dir, "in.json"), py = path2.join(dir, "say.py");
+        fs2.writeFileSync(jin, JSON.stringify(items));
+        fs2.writeFileSync(py, PY);
+        const out = execFileSync("python3", [py, model, voices, jin, dir, process.env.IG_VOICE_NAME || "bm_george", process.env.IG_VOICE_SPEED || "1.15"], { stdio: ["ignore", "pipe", "pipe"], timeout: 9 * 60 * 1e3, maxBuffer: 1 << 24 }).toString();
+        const line = out.split("\n").find((l) => l.startsWith("VOICE_JSON "));
+        const secs = JSON.parse(line.slice(11));
+        for (const it of items) if (!(secs[it.id] > 0)) throw new Error("no audio for " + it.id);
+        return { secs, wav: (id) => path2.join(dir, id + ".wav") };
+      } catch (e) {
+        console.log("[social] voice skipped:", String(e.stderr || e.message).slice(-300));
+        return null;
+      }
+    }
+    function mixVoice(ambient, clips, out) {
+      const inputs = ["-i", ambient, ...clips.flatMap((c) => ["-i", c.wav])];
+      const d = clips.map((c, i) => `[${i + 1}]aresample=44100,adelay=${Math.round(c.at * 1e3)}:all=1[v${i}]`).join(";");
+      const g = `${d};${clips.map((_, i) => `[v${i}]`).join("")}amix=inputs=${clips.length}:normalize=0,highpass=f=80,loudnorm=I=-15:TP=-2:LRA=7,aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[vo][sc];[0]aresample=44100[amb];[amb][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=600[duck];[duck][vo]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.95[o]`;
+      ff([...inputs, "-filter_complex", g, "-map", "[o]", "-ac", "2", "-ar", "44100", out]);
+      return out;
+    }
     function makeReel(frames, audio, out) {
-      const n = frames.length, total = frames.reduce((a, f) => a + f.secs, 0) - (n - 1) * FADE;
+      const n = frames.length, fd = (i) => i === 0 ? 0 : frames[i].fade == null ? FADE : frames[i].fade;
+      let total = frames[0].secs;
+      for (let i = 1; i < n; i++) total += frames[i].secs - fd(i);
       const inputs = frames.flatMap((f) => ["-loop", "1", "-framerate", "30", "-t", f.secs.toFixed(2), "-i", f.png]);
-      let g = "", last = "[0:v]", acc = frames[0].secs;
+      let g = "", last = "[0:v]", len = frames[0].secs;
       for (let i = 1; i < n; i++) {
-        const o = (acc - i * FADE).toFixed(2), lab = i === n - 1 ? "[vout]" : `[x${i}]`;
-        g += `${last}[${i}:v]xfade=transition=fade:duration=${FADE}:offset=${o}${lab};`;
+        const o = (len - fd(i)).toFixed(3), lab = i === n - 1 ? "[vout]" : `[x${i}]`;
+        g += `${last}[${i}:v]xfade=transition=fade:duration=${fd(i)}:offset=${o}${lab};`;
         last = lab;
-        acc += frames[i].secs;
+        len += frames[i].secs - fd(i);
       }
       if (n === 1) g = "[0:v]null[vout];";
       g += "[vout]format=yuv420p[v]";
       ff([...inputs, "-i", audio, "-filter_complex", g, "-map", "[v]", "-map", `${n}:a`, "-t", total.toFixed(2), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", "30", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-shortest", out]);
       return { secs: total, bytes: fs2.statSync(out).size };
     }
-    module2.exports = { hasFfmpeg, toJpeg, makeAudio, makeReel };
+    module2.exports = { hasFfmpeg, toJpeg, makeAudio, makeReel, voiceover, mixVoice };
   }
 });
 
@@ -1150,10 +1238,9 @@ ${autoTags(stories)}`;
 SWIPE for the full picture. SAVE it. FORWARD it to a colleague.
 
 ${tail}`,
-    reel: `${head}${rates}${Math.min(stories.length, S.MAX_STORIES())} STORIES IN ${Math.round(secs)} SECONDS.
-${list(3)}
+    reel: `${head}${rates}${S.clamp(stories[0].why_it_matters || stories[0].summary, 170)}
 
-FOLLOW @recon.finance for the daily UK SITREP.
+FOLLOW @recon.finance for the daily UK SITREP. SEND this to a colleague.
 
 ${tail}`
   };
@@ -1184,16 +1271,35 @@ async function build() {
         if (bytes < 2e4 || bytes > 8e6) throw new Error(`slide ${i + 1} has an odd file size (${bytes} bytes)`);
         m.carousel.push(name);
       }
-      const frames = [];
-      for (const [i, x] of reel.entries()) {
-        const png = path.join(tmp, `r${i}.png`);
-        fs.writeFileSync(png, await S.renderPng(x.node, "reel"));
-        frames.push({ png, secs: secsFor(x.name) });
+      const ex = S.explainer({ story: picks[0], rates: input.rates }), items = ex.beats.map((b) => ({ id: b.id, text: S.spoken(b.narration) }));
+      let vo = M.voiceover(items, path.join(tmp, "vo"));
+      const durOf = (b, v) => Math.max(b.min, v ? v.secs[b.id] + 0.6 : 0);
+      if (vo && ex.beats.reduce((a, b) => a + durOf(b, vo), 0) > 85) {
+        console.log("[social] narration too long for a Reel: using music only");
+        vo = null;
       }
-      const secs = frames.reduce((a, f) => a + f.secs, 0) - (frames.length - 1) * 0.4, audio = path.join(tmp, "ambient.wav");
+      const frames = [], starts = [];
+      let at = 0;
+      for (const [bi, b] of ex.beats.entries()) {
+        const dur = durOf(b, vo), reveal = Math.max(1, (vo ? vo.secs[b.id] : dur * 0.7) * 0.8);
+        starts.push(at);
+        for (let k = 1; k <= b.K; k++) {
+          const t0 = (k - 1) * reveal / b.K, t1 = k < b.K ? k * reveal / b.K : dur;
+          const png = path.join(tmp, `r${bi}-${k}.png`), lastOfAll = bi === ex.beats.length - 1 && k === b.K;
+          fs.writeFileSync(png, await S.renderPng(b.node(k), "reel"));
+          frames.push({ png, secs: t1 - t0 + (lastOfAll ? 0 : k < b.K ? 0.05 : 0.4), fade: k === 1 ? bi === 0 ? 0 : 0.4 : 0.05 });
+        }
+        at += dur;
+      }
+      const secs = at, audio = path.join(tmp, "ambient.wav");
       M.makeAudio(audio, secs + 0.5);
-      const r = M.makeReel(frames, audio, path.join(dir, "reel.mp4"));
-      m.reel = { file: "reel.mp4", secs: r.secs, bytes: r.bytes };
+      let finalAudio = audio;
+      if (vo) {
+        finalAudio = path.join(tmp, "mix.wav");
+        M.mixVoice(audio, ex.beats.map((b, i) => ({ wav: vo.wav(b.id), at: starts[i] + (i ? 0.25 : 0.1) })), finalAudio);
+      }
+      const r = M.makeReel(frames, finalAudio, path.join(dir, "reel.mp4"));
+      m.reel = { file: "reel.mp4", secs: r.secs, bytes: r.bytes, voice: !!vo };
       Object.assign(m, { ...((c) => ({ captionCarousel: c.carousel, captionReel: c.reel }))(captions(date, picks, r.secs, input.rates.banks)), storyIds: picks.map((s) => s.id), ready: true });
       fs.rmSync(tmp, { recursive: true, force: true });
     }
