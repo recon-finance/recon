@@ -84,11 +84,14 @@ jobs:
       - name: Install the free AI voice for the Reel (never blocks the run)
         continue-on-error: true
         run: |
-          pip install --quiet --break-system-packages kokoro-onnx soundfile
-          mkdir -p .voice && cd .voice
+          mkdir -p .voice
           B=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
-          [ -s kokoro.onnx ] || curl -fsSL -o kokoro.onnx "$B/kokoro-v1.0.int8.onnx"
-          [ -s voices.bin ] || curl -fsSL -o voices.bin "$B/voices-v1.0.bin"
+          [ -s .voice/kokoro.onnx ] || curl -fsSL --retry 3 -o .voice/kokoro.onnx "$B/kokoro-v1.0.int8.onnx" || echo "::warning::voice model download failed"
+          [ -s .voice/voices.bin ] || curl -fsSL --retry 3 -o .voice/voices.bin "$B/voices-v1.0.bin" || echo "::warning::voice list download failed"
+          ls -la .voice
+          python3 --version
+          python3 -m pip install --quiet --break-system-packages kokoro-onnx soundfile || python3 -m pip install --quiet kokoro-onnx soundfile
+          python3 -c "import kokoro_onnx, soundfile; print('voice libraries OK')"
       - name: Build Instagram slides and Reel (never blocks the website)
         continue-on-error: true
         env:
