@@ -76,27 +76,10 @@ jobs:
           RECON_VARS: ${{ toJSON(vars) }}
           RECON_SECRETS: ${{ toJSON(secrets) }}
         run: node recon-run.js
-      - name: Remember the voice model between runs
-        uses: actions/cache@v4
-        with:
-          path: ${{ github.workspace }}/.voice
-          key: recon-voice-kokoro-v1.0-int8
-      - name: Install the free AI voice for the Reel (never blocks the run)
-        continue-on-error: true
-        run: |
-          mkdir -p .voice
-          B=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
-          [ -s .voice/kokoro.onnx ] || curl -fsSL --retry 3 -o .voice/kokoro.onnx "$B/kokoro-v1.0.int8.onnx" || echo "::warning::voice model download failed"
-          [ -s .voice/voices.bin ] || curl -fsSL --retry 3 -o .voice/voices.bin "$B/voices-v1.0.bin" || echo "::warning::voice list download failed"
-          ls -la .voice
-          python3 --version
-          python3 -m pip install --quiet --break-system-packages kokoro-onnx soundfile || python3 -m pip install --quiet kokoro-onnx soundfile
-          python3 -c "import kokoro_onnx, soundfile; print('voice libraries OK')"
       - name: Build Instagram slides and Reel (never blocks the website)
         continue-on-error: true
         env:
           DATA_DIR: ${{ github.workspace }}/data
-          RECON_VOICE_DIR: ${{ github.workspace }}/.voice
           SITE_URL: ${{ vars.SITE_URL || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}
           RECON_VARS: ${{ toJSON(vars) }}
         run: |
