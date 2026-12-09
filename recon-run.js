@@ -1211,7 +1211,7 @@ Sources: ${srcs.map((x) => `[${x.name}](${x.url})`).join(" \xB7 ")}`);
       if (!process.env.BUTTONDOWN_API_KEY) throw new Error("BUTTONDOWN_API_KEY not set");
       const subject = nl2.subjectFor(sel);
       const auto = process.env.BUTTONDOWN_AUTOSEND === "1", at = auto ? sevenAmLondon() : null;
-      const post = (payload) => fetch("https://api.buttondown.email/v1/emails", { method: "POST", headers: { Authorization: `Token ${process.env.BUTTONDOWN_API_KEY}`, "Content-Type": "application/json" }, body: JSON.stringify({ subject, body: body(sel, extra), ...payload }) });
+      const post = (payload) => fetch("https://api.buttondown.email/v1/emails", { method: "POST", headers: { Authorization: `Token ${process.env.BUTTONDOWN_API_KEY}`, "Content-Type": "application/json", "X-Buttondown-Live-Dangerously": "true" }, body: JSON.stringify({ subject, body: body(sel, extra), ...payload }) });
       if (auto && !at && londonNow().hour < 7) throw new Error("could not work out 07:00 London time");
       const res = await post(!auto ? { status: "draft" } : at ? { status: "scheduled", publish_date: at.toISOString() } : { status: "about_to_send" });
       if (!res.ok) throw new Error(`Buttondown ${res.status}: ${(await res.text()).slice(0, 300)}`);
