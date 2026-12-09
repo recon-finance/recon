@@ -1,9 +1,10 @@
-# Runs RECON for free on GitHub (public repository): at 06:10, 10:10, 14:10 and 18:10 UK time it fetches news, writes reports,
-# schedules the daily brief for 07:00 UK time and republishes the website to GitHub Pages.
+# Runs RECON for free on GitHub (public repository). GitHub often delays or drops scheduled triggers, so it is asked every hour and a gate lets a run
+# through only between 06:00 and 18:59 UK time when the last run was 3.5+ hours ago: that gives runs at about 06:15, 10:15, 14:15 and 18:15 UK time
+# even when some triggers are late or missing. Each run fetches news, writes reports, schedules the 07:00 brief and republishes the website.
 name: RECON
 on:
   schedule:
-    - cron: '10 5,6,9,10,13,14,17,18 * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
 concurrency:
   group: recon
@@ -13,15 +14,23 @@ permissions:
   pages: write
   id-token: write
 jobs:
-  gate:   # GitHub schedules in UTC; this keeps the run at 06:10, 10:10, 14:10 and 18:10 UK time all year (the other UTC slots exit here, costing nothing)
+  gate:
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.g.outputs.go }}
     steps:
       - id: g
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          H=$(TZ=Europe/London date +%H)
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || echo "06 10 14 18" | grep -qw "$H"; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; fi
+          go() { echo "go=$1" >> "$GITHUB_OUTPUT"; echo "gate: go=$1 ($2)"; exit 0; }
+          [ "${{ github.event_name }}" = "workflow_dispatch" ] && go true "manual run"
+          H=$(TZ=Europe/London date +%-H)
+          { [ "$H" -lt 6 ] || [ "$H" -gt 18 ]; } && go false "outside 06:00-18:59 UK (hour $H)"
+          LAST=$(gh api "repos/${{ github.repository }}/branches/data" --jq .commit.commit.committer.date 2>/dev/null || true)
+          [ -z "$LAST" ] && go true "no previous run found"
+          AGE=$(( $(date +%s) - $(date -d "$LAST" +%s) ))
+          [ "$AGE" -ge 12600 ] && go true "last run ${AGE}s ago" || go false "last run only ${AGE}s ago"
   run:
     needs: gate
     if: needs.gate.outputs.go == 'true'
@@ -67,10 +76,27 @@ jobs:
           RECON_VARS: ${{ toJSON(vars) }}
           RECON_SECRETS: ${{ toJSON(secrets) }}
         run: node recon-run.js
+      - name: Remember the voice model between runs
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.voice
+          key: recon-voice-kokoro-v1.0-int8
+      - name: Install the free AI voice for the Reel (never blocks the run)
+        continue-on-error: true
+        run: |
+          mkdir -p .voice
+          B=https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0
+          [ -s .voice/kokoro.onnx ] || curl -fsSL --retry 3 -o .voice/kokoro.onnx "$B/kokoro-v1.0.int8.onnx" || echo "::warning::voice model download failed"
+          [ -s .voice/voices.bin ] || curl -fsSL --retry 3 -o .voice/voices.bin "$B/voices-v1.0.bin" || echo "::warning::voice list download failed"
+          ls -la .voice
+          python3 --version
+          python3 -m pip install --quiet --break-system-packages kokoro-onnx soundfile || python3 -m pip install --quiet kokoro-onnx soundfile
+          python3 -c "import kokoro_onnx, soundfile; print('voice libraries OK')"
       - name: Build Instagram slides and Reel (never blocks the website)
         continue-on-error: true
         env:
           DATA_DIR: ${{ github.workspace }}/data
+          RECON_VOICE_DIR: ${{ github.workspace }}/.voice
           SITE_URL: ${{ vars.SITE_URL || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}
           RECON_VARS: ${{ toJSON(vars) }}
         run: |
