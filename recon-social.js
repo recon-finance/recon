@@ -844,14 +844,14 @@ var require_slides = __commonJS({
     function clamp(s, max) {
       s = clean(s);
       if (s.length <= max) return s;
-      const parts = s.match(/[^.!?]+[.!?]+(\s|$)/g) || [];
+      const parts = s.split(/(?<=[.!?])\s+/);
       let out = "";
       for (const p of parts) {
-        if ((out + p).trim().length > max) break;
-        out += p;
+        if ((out ? out + " " + p : p).length > max) break;
+        out = out ? out + " " + p : p;
       }
-      if (out.trim().length >= max * 0.45) return out.trim();
-      return s.slice(0, max - 1).replace(/\s+\S*$/, "").replace(/[,;:\-–—(]+$/, "") + "\u2026";
+      if (out.length >= max * 0.45) return out;
+      return s.slice(0, max - 1).replace(/\s+\S*$/, "").replace(/[,;:\-\u2013\u2014(]+$/, "") + "\u2026";
     }
     var pad = (n, l = 2) => String(n).padStart(l, "0");
     var MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
@@ -1023,7 +1023,7 @@ var require_slides = __commonJS({
         )
       );
     }
-    function explainer({ story: s, rates: r, now = /* @__PURE__ */ new Date() }) {
+    function explainerStatic({ story: s, rates: r, now = /* @__PURE__ */ new Date() }) {
       const date = londonDate(now), an = s.analysis ? safe(s.analysis) : null;
       const head = clamp(s.headline, 76), sum = clamp(s.summary, 112);
       const nums = ((an && an.numbers) || []).filter((x) => x && x.value).slice(0, 3).map((x) => ({ big: clean(x.value).slice(0, 14), label: clean(x.label), small: clamp(`${x.label || ""}${x.context ? " \xB7 " + x.context : ""}`, 70) }));
@@ -1043,6 +1043,196 @@ var require_slides = __commonJS({
         { id: "end", K: 2, min: 3.6, narration: "Follow RECON for the daily UK sitrep.", view: (k) => h({ gap: 28, alignItems: "flex-start" }, logo(210), txt({ fontFamily: "Inter", fontWeight: 600, fontSize: 96, lineHeight: 1.05, letterSpacing: -3 }, "Your daily UK SITREP."), vis(k >= 2, h({ gap: 22, alignItems: "flex-start" }, txt({ fontFamily: "Inter", fontWeight: 600, fontSize: 52, lineHeight: 1.2 }, "Follow @recon.finance"), txt({ fontFamily: "Inter", fontSize: 38, lineHeight: 1.4, color: C.sub }, "Free 7AM brief. Link in bio."), row({ border: `2px solid ${C.ink}`, padding: "16px 26px" }, txt({ fontFamily: "Mono", fontWeight: 700, fontSize: 28, letterSpacing: 1 }, siteLabel())))) ) }
       ];
       return { date, beats: beats.map((b, bi) => ({ id: b.id, K: b.K, min: b.min, narration: b.narration, node: (k) => rframe(bi, b.view(k, b.K), date) })) };
+    }
+    // ---- Reel v2: layered, animated, auto-fitting ----
+    var CONN = /\s+(?:a|an|the|of|to|in|on|at|for|and|or|but|as|by|with|from|than|is|are|its|their|that|which|while|amid|after|over|into|across|against|between|under|during|via|per|about|near|towards?|ahead)$/i;
+    function fitTitle(s, max) {
+      s = clean(s).replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+      if (s.length <= max) return s;
+      const cuts = [", ", ": ", " – ", " — ", " - ", "; ", " as ", " but ", " while ", " after ", " amid ", " with ", " and ", " ahead of "];
+      let best = -1;
+      for (const c of cuts) {
+        let i = s.indexOf(c);
+        while (i !== -1) {
+          if (i <= max && i >= Math.min(30, max * 0.45) && i > best) best = i;
+          i = s.indexOf(c, i + 1);
+        }
+      }
+      let out = best > 0 ? s.slice(0, best) : s.slice(0, max + 1).replace(/\s+\S*$/, "");
+      for (let k = 0; k < 4 && CONN.test(out); k++) out = out.replace(CONN, "");
+      return out.replace(/[,;:\-–—(]+$/, "").trim();
+    }
+    function brief(s, max) {
+      s = clean(s);
+      if (s.length <= max) return /[.!?]$/.test(s) ? s : s + ".";
+      const parts = s.split(/(?<=[.!?])\s+/);
+      let out = "";
+      for (const p of parts) {
+        if ((out ? out + " " + p : p).length > max) break;
+        out = out ? out + " " + p : p;
+      }
+      if (out.length >= max * 0.45) return out;
+      let best = -1;
+      for (const c of [", ", "; ", " – ", " — ", " but ", " while ", " as ", " and "]) {
+        let i = s.indexOf(c);
+        while (i !== -1) {
+          if (i <= max - 1 && i >= max * 0.45 && i > best) best = i;
+          i = s.indexOf(c, i + 1);
+        }
+      }
+      let cut = best > 0 ? s.slice(0, best) : s.slice(0, max).replace(/\s+\S*$/, "");
+      for (let k = 0; k < 4 && CONN.test(cut); k++) cut = cut.replace(CONN, "");
+      return cut.replace(/[,;:\-–—(]+$/, "").trim() + ".";
+    }
+    var WF = 0.56, isNum = (w) => /\d/.test(w);
+    function lineCount(words, size, w) {
+      const sp = size * 0.27;
+      let lines = 1, x = 0;
+      for (const wd of words) {
+        const ww = wd.length * size * WF + (isNum(wd) ? size * 0.4 : 0);
+        if (x > 0 && x + sp + ww > w) {
+          lines++;
+          x = ww;
+        } else x = x ? x + sp + ww : ww;
+      }
+      return lines;
+    }
+    function autoSize(text, { w, h, max, min, lh }, trim) {
+      for (let guard = 0; guard < 14; guard++) {
+        const words = text.split(" ");
+        for (let s = max; s >= min; s -= 2) if (lineCount(words, s, w) * s * lh <= h) return { text, size: s };
+        const t2 = trim(text);
+        if (!t2 || t2 === text || t2.length < 12) return { text, size: min };
+        text = t2;
+      }
+      return { text, size: min };
+    }
+    var BX = 76, BY = 350, BW = 928, BH = 1090;
+    function reelPlan({ story: s, rates: r, now = /* @__PURE__ */ new Date() }) {
+      const date = londonDate(now), an = s.analysis ? safe(s.analysis) : null;
+      const H1 = autoSize(fitTitle(s.headline, 100), { w: BW, h: 650, max: 118, min: 68, lh: 1.06 }, (t) => fitTitle(t, Math.floor(t.length * 0.86)));
+      const sumRaw = brief(s.summary, 150), whyRaw = brief(s.why_it_matters || an && an.thesis || s.summary, 150);
+      const S1 = autoSize(sumRaw, { w: BW, h: 760, max: 80, min: 54, lh: 1.2 }, (t) => brief(t, Math.floor(t.length * 0.85)));
+      const Y1 = autoSize(whyRaw, { w: BW - 44, h: 760, max: 80, min: 54, lh: 1.2 }, (t) => brief(t, Math.floor(t.length * 0.85)));
+      const shortVal = (v) => {
+        v = clean(v);
+        return v.length <= 14 ? v : v.slice(0, 14).replace(/\s+\S*$/, "") || v.slice(0, 14);
+      };
+      const nums = ((an && an.numbers) || []).filter((x) => x && x.value).slice(0, 3).map((x) => ({ big: shortVal(x.value), label: clean(x.label).slice(0, 40), small: x.context ? brief(clean(x.context), 58).replace(/\.$/, "") : "" }));
+      let cards = nums.length ? nums : (safe(s.key_points) || []).slice(0, 3).map((x) => ({ big: "", label: "", small: brief(x, 80) }));
+      if (!cards.length) cards = [{ big: "", label: "", small: brief(s.summary, 90) }];
+      const w0 = an && Array.isArray(an.watch) ? an.watch[0] : null, bank = (r && r.banks || [])[0];
+      const next = w0 && (w0.what || w0.when) ? { when: clean(w0.when || "Next").toUpperCase(), what: brief(w0.what || "", 100) } : bank ? { when: String(bank.nextLabel || "Next").toUpperCase(), what: brief(`Next ${bank.code} decision. ${bank.market ? "Market pricing: " + bank.market : ""}`.trim(), 100) } : { when: "NEXT", what: "Follow RECON for the next move." };
+      const NX = autoSize(next.when.slice(0, 24), { w: BW, h: 330, max: 150, min: 70, lh: 1 }, (t) => t.slice(0, Math.floor(t.length * 0.8)).trim());
+      const NW = autoSize(next.what, { w: BW, h: 330, max: 62, min: 40, lh: 1.25 }, (t) => brief(t, Math.floor(t.length * 0.85)));
+      const [pl, pk] = precOf(s);
+      const tagRow = (i, title) => row({ gap: 16, alignItems: "center" }, tag(pad(i), "solid"), label(title, 26, C.sub));
+      const mk = (text, g) => {
+        const words = text.split(" "), n = words.length, gs = g || Math.max(2, Math.ceil(n / 6)), chunkOf = words.map((_, i) => Math.floor(i / gs)), nc = chunkOf[n - 1] + 1;
+        const cum = []; let c = 0;
+        for (let k = 0; k < nc; k++) {
+          cum.push(c);
+          c += words.filter((_, i) => chunkOf[i] === k).join(" ").length + 1;
+        }
+        return { words, chunkOf, nc, fracs: cum.map((x) => x / c) };
+      };
+      const hk = mk(H1.text), sk = mk(S1.text), yk = mk(Y1.text);
+      const textLayers = (k, anim) => k.fracs.map((f, i) => ({ id: "ch" + i, when: "frac", frac: f, anim, A: 64, d: 0.34 }));
+      const ctx = (layer) => ({
+        on: (id) => layer == null || layer === id,
+        act: layer == null ? null : /^ch(\d+)$/.test(layer) ? +layer.slice(2) : -1
+      });
+      const wn = (k, size, act, color, weight, lh) => row({ flexWrap: "wrap", alignItems: "flex-start", alignContent: "flex-start" }, ...k.words.map((w, i) => {
+        const on = act == null || k.chunkOf[i] === act;
+        const base = { fontFamily: "Inter", fontWeight: weight, fontSize: size, lineHeight: lh, letterSpacing: -size / 40, marginRight: Math.round(size * 0.27), opacity: on ? 1 : 0 };
+        return isNum(w) ? txt({ ...base, background: C.ink, color: "#000", padding: `0 ${Math.round(size * 0.2)}px` }, w) : txt({ ...base, color }, w);
+      }));
+      const ghost = (num, on) => txt({ position: "absolute", right: -6, bottom: -70, fontFamily: "Inter", fontWeight: 600, fontSize: 540, letterSpacing: -24, lineHeight: 1, color: "rgba(242,242,242,0.075)", opacity: on ? 1 : 0 }, num);
+      const body = (kids) => h({ position: "absolute", left: BX, top: BY, width: BW, height: BH }, ...kids);
+      const gh = (num) => ({ id: "ghost", when: "pre", anim: "fade", A: 0, d: 0.9, delay: 0.1 });
+      const cardH = cards.length === 1 ? 520 : cards.length === 2 ? 400 : 270;
+      const vmax = cards.length === 1 ? 240 : cards.length === 2 ? 180 : 120;
+      const card = (c, on) => h({ opacity: on ? 1 : 0, border: `2px solid ${C.line2}`, background: C.panel, padding: "24px 36px", height: cardH, justifyContent: "center", gap: 10 }, c.label ? mono(c.label, 26, C.sub, { letterSpacing: 3 }) : null, c.big ? txt({ fontFamily: "Inter", fontWeight: 600, fontSize: Math.max(60, Math.min(vmax, Math.floor((BW - 74) / (c.big.length * 0.62)))), letterSpacing: -5, lineHeight: 1 }, c.big) : null, c.small ? txt({ fontFamily: "Inter", fontSize: c.big ? 32 : 58, lineHeight: 1.25, color: c.big ? C.sub : C.ink }, c.small) : null);
+      const chip = (t, solid) => txt({ fontFamily: "Mono", fontWeight: 700, fontSize: 28, letterSpacing: 3, padding: "16px 28px 14px", textTransform: "uppercase", ...solid ? { background: C.ink, color: "#000" } : { border: `2px solid ${C.ink}`, color: C.ink } }, t);
+      const hasNums = nums.length > 0;
+      const beats = [
+        {
+          id: "hook", min: 4.4, narration: H1.text,
+          layers: [{ id: "lab", when: "pre", anim: "right", A: 60, d: 0.3, delay: 0 }, ...textLayers(hk, "slam"), { id: "tease", when: "after", anim: "up", A: 40, d: 0.4, delay: 0.1 }],
+          view: (L) => {
+            const { on, act } = ctx(L);
+            return body([h({ flex: 1, justifyContent: "space-between" }, h({ gap: 44 }, h({ opacity: on("lab") ? 1 : 0 }, row({ gap: 16, alignItems: "center" }, tag(pl, pk), label(s.topic || "UK", 26, C.sub), mono(`Sources ${s.source_count || 1}`, 22, C.mute))), wn(hk, H1.size, act, C.ink, 600, 1.06)), h({ opacity: on("tease") ? 1 : 0, gap: 14 }, chip(hasNums ? "Watch to the end // the number that matters" : "Watch to the end // what to watch next", false), mono(`Confidence ${squares(s.confidence)}`, 22, C.sub)))]);
+          }
+        },
+        {
+          id: "what", min: 4.6, narration: S1.text,
+          layers: [{ id: "ghost", when: "pre", anim: "fade", A: 0, d: 0.9, delay: 0.1 }, { id: "lab", when: "pre", anim: "right", A: 60, d: 0.3, delay: 0.05 }, ...textLayers(sk, "slam")],
+          view: (L) => {
+            const { on, act } = ctx(L);
+            return body([ghost("01", on("ghost")), h({ flex: 1, gap: 40 }, h({ opacity: on("lab") ? 1 : 0, gap: 22 }, tagRow(1, "What happened"), mono("BLUF // bottom line up front", 22, C.mute)), h({ flex: 1, justifyContent: "center" }, wn(sk, S1.size, act, C.ink, 500, 1.2)))]);
+          }
+        },
+        {
+          id: "impact", min: 4.6, narration: `For the UK. ${Y1.text}`,
+          layers: [{ id: "ghost", when: "pre", anim: "fade", A: 0, d: 0.9, delay: 0.1 }, { id: "lab", when: "pre", anim: "right", A: 60, d: 0.3, delay: 0.05 }, { id: "bar", when: "pre", anim: "fade", A: 0, d: 0.3, delay: 0.2 }, ...textLayers(yk, "slam")],
+          view: (L) => {
+            const { on, act } = ctx(L);
+            return body([ghost("02", on("ghost")), h({ flex: 1, gap: 40 }, h({ opacity: on("lab") ? 1 : 0 }, tagRow(2, "Why it matters to the UK")), row({ flex: 1 }, h({ width: 10, marginRight: 34, background: C.ink, opacity: on("bar") ? 1 : 0 }), h({ flex: 1, justifyContent: "center" }, wn(yk, Y1.size, act, C.ink, 600, 1.2))))]);
+          }
+        },
+        {
+          id: "numbers", min: 5, narration: hasNums ? `The numbers. ${nums.map((x) => `${x.label ? x.label + ": " : ""}${x.big}`).join(". ")}` : `Key points. ${cards.map((c) => c.small).join(". ")}`,
+          layers: [{ id: "ghost", when: "pre", anim: "fade", A: 0, d: 0.9, delay: 0.1 }, { id: "lab", when: "pre", anim: "right", A: 60, d: 0.3, delay: 0.05 }, ...cards.map((_, i) => ({ id: "k" + i, when: "frac", frac: i / cards.length, anim: "right", A: 220, d: 0.5 }))],
+          view: (L) => {
+            const { on } = ctx(L);
+            return body([ghost("03", on("ghost")), h({ flex: 1, gap: 24 }, h({ opacity: on("lab") ? 1 : 0 }, tagRow(3, hasNums ? "The numbers" : "Key points")), ...cards.map((c, i) => card(c, on("k" + i))))]);
+          }
+        },
+        {
+          id: "next", min: 4.4, narration: `Watch. ${next.when}. ${next.what}`,
+          layers: [{ id: "ghost", when: "pre", anim: "fade", A: 0, d: 0.9, delay: 0.1 }, { id: "lab", when: "pre", anim: "right", A: 60, d: 0.3, delay: 0.05 }, { id: "when", when: "pre", anim: "slam", A: 70, d: 0.4, delay: 0.3 }, { id: "wtext", when: "frac", frac: 0.35, anim: "up", A: 50, d: 0.45 }, { id: "save", when: "after", anim: "up", A: 40, d: 0.4, delay: 0.1 }],
+          view: (L) => {
+            const { on } = ctx(L);
+            return body([ghost("04", on("ghost")), h({ flex: 1, justifyContent: "space-between" }, h({ gap: 40 }, h({ opacity: on("lab") ? 1 : 0 }, tagRow(4, "What to watch")), h({ opacity: on("when") ? 1 : 0 }, txt({ fontFamily: "Inter", fontWeight: 600, fontSize: NX.size, letterSpacing: -NX.size / 25, lineHeight: 1.02 }, NX.text)), h({ opacity: on("wtext") ? 1 : 0 }, txt({ fontFamily: "Inter", fontSize: NW.size, lineHeight: 1.25, color: C.sub }, NW.text))), h({ opacity: on("save") ? 1 : 0, gap: 16, alignItems: "flex-start" }, chip("Save this · set a reminder", true), mono("Tap the bookmark. Come back when it lands.", 22, C.sub)))]);
+          }
+        },
+        {
+          id: "end", min: 4.2, narration: "Follow RECON for your daily UK sitrep.", tail: true,
+          layers: [{ id: "logo", when: "pre", anim: "fade", A: 0, d: 0.5, delay: 0.05 }, { id: "head", when: "pre", anim: "slam", A: 60, d: 0.4, delay: 0.25 }, { id: "btn", when: "pre", anim: "slam", A: 70, d: 0.4, delay: 0.7 }, { id: "lines", when: "pre", anim: "up", A: 40, d: 0.4, delay: 1.1 }],
+          view: (L) => {
+            const { on } = ctx(L);
+            return body([h({ flex: 1, justifyContent: "space-between" }, h({ gap: 48, alignItems: "flex-start" }, h({ opacity: on("logo") ? 1 : 0 }, logo(300)), h({ opacity: on("head") ? 1 : 0 }, txt({ fontFamily: "Inter", fontWeight: 600, fontSize: 118, lineHeight: 1.02, letterSpacing: -5 }, "Your daily UK SITREP."))), h({ gap: 34, alignItems: "flex-start" }, h({ opacity: on("btn") ? 1 : 0 }, txt({ fontFamily: "Mono", fontWeight: 700, fontSize: 40, letterSpacing: 3, padding: "26px 40px 24px", background: C.ink, color: "#000", textTransform: "uppercase" }, "Follow @recon.finance")), h({ opacity: on("lines") ? 1 : 0, gap: 14 }, txt({ fontFamily: "Inter", fontWeight: 600, fontSize: 46, lineHeight: 1.2 }, "Send this to a colleague."), mono(`Free 7AM brief · ${siteLabel()}`, 24, C.sub))))]);
+          }
+        }
+      ];
+      const chrome = () => {
+        const S2 = SHAPES.reel, seg = (i) => ({ type: "div", props: { style: { display: "flex", position: "absolute", left: BX + i * 156, top: 1494, width: 146, height: 8, background: C.line2 } } });
+        const abs = (st, kid) => h({ position: "absolute", ...st }, kid), box = (st) => ({ type: "div", props: { style: { display: "flex", position: "absolute", ...st } } });
+        return [
+          ...brackets(S2.w, S2.h),
+          txt({ position: "absolute", left: 0, top: 0, width: 1080, background: C.ink, color: "#000", fontFamily: "Inter", fontWeight: 600, fontSize: 17, letterSpacing: 5, justifyContent: "center", padding: "11px 0", textTransform: "uppercase" }, "Unclassified // Open-source intelligence // For information only"),
+          abs({ left: BX, top: 232, width: BW, height: 66 }, row({ justifyContent: "space-between", alignItems: "center", height: 66 }, row({ alignItems: "center", gap: 16 }, logo(66), txt({ fontFamily: "Inter", fontWeight: 600, fontSize: 30, letterSpacing: 10 }, "RECON")), mono("DEEP DIVE", 22))),
+          box({ left: BX, top: 322, width: BW, height: 2, background: C.line }),
+          box({ left: BX, top: 1470, width: BW, height: 2, background: C.line }),
+          ...BEAT_IDS.map((_, i) => seg(i)),
+          abs({ left: BX, top: 1518, width: BW }, row({ justifyContent: "space-between" }, mono(date.label, 22, C.sub), mono("@recon.finance", 22, C.mute)))
+        ];
+      };
+      const root = (kids, bg) => h({ width: 1080, height: 1920, position: "relative", fontFamily: "Inter", color: C.ink, ...bg ? { background: C.bg } : {} }, ...kids);
+      const wm = logo(760, 0.035);
+      return {
+        date, beats,
+        chromeNode: () => root(chrome(), true),
+        coverNode: () => root([...chrome(), beats[0].view(null)], true),
+        layerNode: (bi, id) => root([beats[bi].view(id)], false),
+        wmNode: wm, wmSize: { w: Math.round(760 * assets.logoAspect), h: 760 }
+      };
+    }
+    async function renderRaw(node, w, hh) {
+      const { satori, Resvg, fonts } = await load();
+      const svg = await satori(node, { width: w, height: hh, fonts });
+      const r = new Resvg(svg, { fitTo: { mode: "width", value: w }, font: { loadSystemFonts: false } }).render();
+      return { png: r.asPng(), pixels: r.pixels, width: r.width, height: r.height };
     }
     var engine;
     async function load() {
@@ -1064,7 +1254,7 @@ var require_slides = __commonJS({
       const svg = await satori(node, { width: S2.w, height: S2.h, fonts });
       return new Resvg(svg, { fitTo: { mode: "width", value: S2.w }, font: { loadSystemFonts: false } }).render().asPng();
     }
-    module2.exports = { deck, explainer, spoken, renderPng, londonDate, clamp, SHAPES, MAX_STORIES };
+    module2.exports = { deck, explainer: explainerStatic, reelPlan, renderRaw, spoken, renderPng, londonDate, clamp, SHAPES, MAX_STORIES };
   }
 });
 
@@ -1170,7 +1360,70 @@ var require_media = __commonJS({
       ff([...inputs, "-i", audio, "-filter_complex", g, "-map", "[v]", "-map", `${n}:a`, "-t", total.toFixed(2), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-r", "30", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-shortest", out]);
       return { secs: total, bytes: fs2.statSync(out).size };
     }
-    module2.exports = { hasFfmpeg, toJpeg, makeAudio, makeReel, voiceover, mixVoice };
+    function makeReelAnim({ base, wm, layers, beats, total, audio, out }) {
+      const T = (x) => (+x).toFixed(3), W = 1080, HH = 1920;
+      const inputs = ["-loop", "1", "-framerate", "30", "-t", T(total + 0.5), "-i", base, "-loop", "1", "-framerate", "30", "-t", T(total + 0.5), "-i", wm.png];
+      layers.forEach((l) => inputs.push("-loop", "1", "-framerate", "30", "-t", T(l.t1 + 0.5 - l.t0), "-i", l.png));
+      const g = ["[0:v]format=yuv420p[m0]", "[1:v]format=rgba[wm]"];
+      let n = 0, cur = "m0";
+      const ov = (src, opts) => {
+        n++;
+        const nx = "m" + n;
+        g.push(`[${cur}][${src}]overlay=${opts}:eof_action=pass[${nx}]`);
+        cur = nx;
+      };
+      ov("wm", `x='${wm.x}+40*sin(t*0.45)':y='${wm.y}+26*cos(t*0.37)'`);
+      layers.forEach((l, i) => {
+        const p = `clip((t-${T(l.t0)})/${l.d},0,1)`, q = `clip((t-${T(l.t1)})/0.3,0,1)`, back = `(2.70158*pow(${p}-1,3)+1.70158*pow(${p}-1,2))`;
+        let x = `${l.x}`, y = `${l.y}`;
+        if (l.anim === "slam") y = `${l.y}-${l.A}*${back}`;
+        else if (l.anim === "right") x = `${l.x}-${l.A}*${back}`;
+        else if (l.anim === "up") y = `${l.y}+${l.A}*pow(1-${p},3)`;
+        y += `-22*pow(${q},2)`;
+        const lab = "L" + i;
+        g.push(`[${i + 2}:v]format=rgba,fade=t=in:st=0:d=${l.d}:alpha=1,fade=t=out:st=${T(l.t1 - l.t0)}:d=0.3:alpha=1,setpts=PTS+${T(l.t0)}/TB[${lab}]`);
+        ov(lab, `x='${x}':y='${y}':enable='between(t,${T(l.t0)},${T(l.t1 + 0.3)})'`);
+      });
+      g.push(`color=c=white@0.09:s=${W}x3:r=30:d=${T(total + 0.5)},format=rgba[sc]`);
+      ov("sc", `x=0:y='mod(t*300,1700)+130'`);
+      g.push(`color=c=white:s=14x14:r=30:d=${T(total + 0.5)},format=rgba[dot]`);
+      ov("dot", `x=835:y=258:enable='lt(mod(t,1.2),0.7)'`);
+      beats.forEach((b, i) => {
+        const D = Math.max(0.5, b.end - b.start);
+        g.push(`color=c=white:s=146x8:r=30:d=${T(total + 0.5)},format=rgba,scale=w='max(2,146*clip((t-${T(b.start)})/${T(D)},0,1))':h=8:eval=frame[pg${i}]`);
+        ov(`pg${i}`, `x=${76 + i * 156}:y=1494:enable='gte(t,${T(b.start)})'`);
+        if (i > 0) {
+          g.push(`color=c=white@0.55:s=${W}x4:r=30:d=${T(total + 0.5)},format=rgba[wp${i}]`);
+          ov(`wp${i}`, `x=0:y='(t-${T(b.start)})/0.4*${HH}':enable='between(t,${T(b.start)},${T(b.start + 0.4)})'`);
+        }
+      });
+      g.push(`[${cur}]format=yuv420p[v]`);
+      ff([...inputs, "-i", audio, "-filter_complex", g.join(";"), "-map", "[v]", "-map", `${layers.length + 2}:a`, "-t", T(total), "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out], { maxBuffer: 1 << 26 });
+      return { secs: total, bytes: fs2.statSync(out).size };
+    }
+    function alphaBox(px, w, hh, pad2 = 6) {
+      let x0 = w, y0 = hh, x1 = -1, y1 = -1;
+      for (let y = 0; y < hh; y++) {
+        const row0 = y * w * 4;
+        for (let x = 0; x < w; x++) if (px[row0 + x * 4 + 3] > 8) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+      if (x1 < 0) return null;
+      x0 = Math.max(0, x0 - pad2);
+      y0 = Math.max(0, y0 - pad2);
+      x1 = Math.min(w - 1, x1 + pad2);
+      y1 = Math.min(hh - 1, y1 + pad2);
+      return { x: x0, y: y0, w: x1 - x0 + 1 - ((x1 - x0 + 1) % 2), h: y1 - y0 + 1 - ((y1 - y0 + 1) % 2) };
+    }
+    function cropPng(src, box, out) {
+      ff(["-i", src, "-vf", `crop=${box.w}:${box.h}:${box.x}:${box.y}`, "-frames:v", "1", out]);
+      return out;
+    }
+    module2.exports = { hasFfmpeg, toJpeg, makeAudio, makeReel, makeReelAnim, alphaBox, cropPng, voiceover, mixVoice };
   }
 });
 
@@ -1250,6 +1503,75 @@ function preview(m) {
   const body = m.ready ? `<p>Status: <b>READY</b> \xB7 ${m.stories} stories \xB7 built ${esc(m.builtAt)}</p><h2>Carousel</h2><div class=g>${imgs}</div><h2>Reel (${m.reel ? m.reel.secs.toFixed(0) : 0}s, with soundtrack)</h2>${m.reel ? `<video controls playsinline src="${day}/${m.reel.file}" style="max-width:360px;width:100%"></video>` : "<p>no reel</p>"}<h2>Carousel caption</h2><pre>${esc(m.captionCarousel)}</pre><h2>Reel caption</h2><pre>${esc(m.captionReel)}</pre>` : `<p>Status: <b>NOT READY</b></p><p>${esc((m.reasons || []).join(" \xB7 "))}</p>`;
   return `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=robots content=noindex><title>RECON social preview</title><style>body{background:#000;color:#ccc;font:14px ui-monospace,monospace;padding:24px;max-width:1100px;margin:auto}b,h1,h2{color:#fff}h1{font-size:16px}h2{font-size:13px;margin-top:28px}.g{display:flex;flex-wrap:wrap;gap:10px}.g img{width:230px;border:1px solid #333;display:block}pre{white-space:pre-wrap;background:#0a0a0a;border:1px solid #333;padding:12px}</style><h1>RECON \xB7 Instagram preview (not posted)</h1>${body}`;
 }
+async function staticReel(picks, input, vo, tmp, dir) {
+  const ex = S.explainer({ story: picks[0], rates: input.rates });
+  const durOf = (b, v) => Math.max(b.min, v ? v.secs[b.id] + 0.6 : 0);
+  if (vo && ex.beats.reduce((a, b) => a + durOf(b, vo), 0) > 85) vo = null;
+  const frames = [], starts = [];
+  let at = 0;
+  for (const [bi, b] of ex.beats.entries()) {
+    const dur = durOf(b, vo), reveal = Math.max(1, (vo ? vo.secs[b.id] : dur * 0.7) * 0.8);
+    starts.push(at);
+    for (let k = 1; k <= b.K; k++) {
+      const t0 = (k - 1) * reveal / b.K, t1 = k < b.K ? k * reveal / b.K : dur;
+      const png = path.join(tmp, `s${bi}-${k}.png`), lastOfAll = bi === ex.beats.length - 1 && k === b.K;
+      fs.writeFileSync(png, await S.renderPng(b.node(k), "reel"));
+      frames.push({ png, secs: t1 - t0 + (lastOfAll ? 0 : k < b.K ? 0.05 : 0.4), fade: k === 1 ? bi === 0 ? 0 : 0.4 : 0.05 });
+    }
+    at += dur;
+  }
+  const audio = path.join(tmp, "ambient-s.wav");
+  M.makeAudio(audio, at + 0.5);
+  let finalAudio = audio;
+  if (vo) {
+    finalAudio = path.join(tmp, "mix-s.wav");
+    M.mixVoice(audio, ex.beats.map((b, i) => ({ wav: vo.wav(b.id), at: starts[i] + (i ? 0.25 : 0.1) })), finalAudio);
+  }
+  const r = M.makeReel(frames, finalAudio, path.join(dir, "reel.mp4"));
+  return { ...r, voice: !!vo };
+}
+async function animatedReel(picks, input, vo, tmp, dir) {
+  const W = 1080, HH = 1920, plan = S.reelPlan({ story: picks[0], rates: input.rates });
+  const durOf = (b) => Math.max(b.min, vo ? vo.secs[b.id] + (b.tail ? 1 : 0.6) : 0);
+  const bt = [];
+  let at = 0;
+  for (const b of plan.beats) {
+    const dur = durOf(b);
+    bt.push({ start: at, end: at + dur, dur });
+    at += dur;
+  }
+  const secs = at, audio = path.join(tmp, "ambient.wav");
+  M.makeAudio(audio, secs + 0.5);
+  let finalAudio = audio;
+  if (vo) {
+    finalAudio = path.join(tmp, "mix.wav");
+    M.mixVoice(audio, plan.beats.map((b, i) => ({ wav: vo.wav(b.id), at: bt[i].start + (i ? 0.25 : 0.1) })), finalAudio);
+  }
+  const basePng = path.join(tmp, "chrome.png");
+  fs.writeFileSync(basePng, (await S.renderRaw(plan.chromeNode(), W, HH)).png);
+  const wmRaw = await S.renderRaw(plan.wmNode, plan.wmSize.w, plan.wmSize.h), wmPng = path.join(tmp, "wm.png");
+  fs.writeFileSync(wmPng, wmRaw.png);
+  const layers = [];
+  for (const [bi, b] of plan.beats.entries()) {
+    const { start, end, dur } = bt[bi], lead = bi ? 0.25 : 0.1, V = vo ? vo.secs[b.id] : null, span = V ? V * 0.9 : Math.max(1.2, (dur - 1.4) * 0.62);
+    for (const l of b.layers) {
+      const raw = await S.renderRaw(plan.layerNode(bi, l.id), W, HH), box = M.alphaBox(raw.pixels, W, HH);
+      if (!box) continue;
+      const full = path.join(tmp, `lf-${bi}-${l.id}.png`), crop = path.join(tmp, `lc-${bi}-${l.id}.png`);
+      fs.writeFileSync(full, raw.png);
+      M.cropPng(full, box, crop);
+      fs.rmSync(full, { force: true });
+      let t0 = l.when === "pre" ? start + (l.delay || 0) : l.when === "frac" ? start + lead + l.frac * span : start + lead + span + (l.delay || 0.1);
+      t0 = Math.min(t0, end - 0.9);
+      layers.push({ png: crop, x: box.x, y: box.y, t0, t1: end - 0.3, anim: l.anim, A: l.A || 0, d: l.d || 0.3 });
+    }
+  }
+  const coverJpg = path.join(dir, "reel-cover.jpg");
+  fs.writeFileSync(path.join(tmp, "cover.png"), (await S.renderRaw(plan.coverNode(), W, HH)).png);
+  M.toJpeg(path.join(tmp, "cover.png"), coverJpg);
+  const r = M.makeReelAnim({ base: basePng, wm: { png: wmPng, x: 1080 - plan.wmSize.w + 130, y: 1010 }, layers, beats: bt, total: secs, audio: finalAudio, out: path.join(dir, "reel.mp4") });
+  return { ...r, voice: !!vo, cover: "reel-cover.jpg" };
+}
 async function build() {
   fs.mkdirSync(SOC, { recursive: true });
   const date = S.londonDate(), m = { ready: false, date: date.iso, builtAt: (/* @__PURE__ */ new Date()).toISOString(), reasons: [] };
@@ -1271,35 +1593,16 @@ async function build() {
         if (bytes < 2e4 || bytes > 8e6) throw new Error(`slide ${i + 1} has an odd file size (${bytes} bytes)`);
         m.carousel.push(name);
       }
-      const ex = S.explainer({ story: picks[0], rates: input.rates }), items = ex.beats.map((b) => ({ id: b.id, text: S.spoken(b.narration) }));
-      let vo = M.voiceover(items, path.join(tmp, "vo"));
-      const durOf = (b, v) => Math.max(b.min, v ? v.secs[b.id] + 0.6 : 0);
-      if (vo && ex.beats.reduce((a, b) => a + durOf(b, vo), 0) > 85) {
-        console.log("[social] narration too long for a Reel: using music only");
-        vo = null;
+      const items = S.reelPlan({ story: picks[0], rates: input.rates }).beats.map((b) => ({ id: b.id, text: S.spoken(b.narration) }));
+      const vo = M.voiceover(items, path.join(tmp, "vo"));
+      let r;
+      try {
+        r = await animatedReel(picks, input, vo, tmp, dir);
+      } catch (e) {
+        console.log("[social] animated Reel failed, using the simple version:", String(e.stderr || e.stack || e.message).slice(-600));
+        r = await staticReel(picks, input, vo, tmp, dir);
       }
-      const frames = [], starts = [];
-      let at = 0;
-      for (const [bi, b] of ex.beats.entries()) {
-        const dur = durOf(b, vo), reveal = Math.max(1, (vo ? vo.secs[b.id] : dur * 0.7) * 0.8);
-        starts.push(at);
-        for (let k = 1; k <= b.K; k++) {
-          const t0 = (k - 1) * reveal / b.K, t1 = k < b.K ? k * reveal / b.K : dur;
-          const png = path.join(tmp, `r${bi}-${k}.png`), lastOfAll = bi === ex.beats.length - 1 && k === b.K;
-          fs.writeFileSync(png, await S.renderPng(b.node(k), "reel"));
-          frames.push({ png, secs: t1 - t0 + (lastOfAll ? 0 : k < b.K ? 0.05 : 0.4), fade: k === 1 ? bi === 0 ? 0 : 0.4 : 0.05 });
-        }
-        at += dur;
-      }
-      const secs = at, audio = path.join(tmp, "ambient.wav");
-      M.makeAudio(audio, secs + 0.5);
-      let finalAudio = audio;
-      if (vo) {
-        finalAudio = path.join(tmp, "mix.wav");
-        M.mixVoice(audio, ex.beats.map((b, i) => ({ wav: vo.wav(b.id), at: starts[i] + (i ? 0.25 : 0.1) })), finalAudio);
-      }
-      const r = M.makeReel(frames, finalAudio, path.join(dir, "reel.mp4"));
-      m.reel = { file: "reel.mp4", secs: r.secs, bytes: r.bytes, voice: !!vo };
+      m.reel = { file: "reel.mp4", secs: r.secs, bytes: r.bytes, voice: !!r.voice, cover: r.cover || null };
       Object.assign(m, { ...((c) => ({ captionCarousel: c.carousel, captionReel: c.reel }))(captions(date, picks, r.secs, input.rates.banks)), storyIds: picks.map((s) => s.id), ready: true });
       fs.rmSync(tmp, { recursive: true, force: true });
     }
@@ -1356,7 +1659,7 @@ async function postCarousel(m, base) {
   return { id: pub.id, permalink: (await ig("GET", pub.id, { fields: "permalink" }).catch(() => ({}))).permalink };
 }
 async function postReel(m, base) {
-  const c = await ig("POST", `${process.env.IG_USER_ID}/media`, { media_type: "REELS", video_url: `${base}/${m.reel.file}`, caption: m.captionReel, share_to_feed: "true" });
+  const c = await ig("POST", `${process.env.IG_USER_ID}/media`, { media_type: "REELS", video_url: `${base}/${m.reel.file}`, ...m.reel.cover ? { cover_url: `${base}/${m.reel.cover}` } : {}, caption: m.captionReel, share_to_feed: "true" });
   await ready(c.id, 60, 6e3);
   const pub = await ig("POST", `${process.env.IG_USER_ID}/media_publish`, { creation_id: c.id });
   return { id: pub.id, permalink: (await ig("GET", pub.id, { fields: "permalink" }).catch(() => ({}))).permalink };
